@@ -7,12 +7,13 @@ credenciales temporales y tarea con /api/rest/print/cluster/addSingleTask.
 import base64
 import hashlib
 import hmac
+import json
 import email.utils
 import time
 import urllib.parse
 import webbrowser
 
-from nube_comun import (NubeError, SesionVencida, ReceptorLogin, comprimir, gcode_de_archivo, id_peticion,
+from nube_comun import (NubeError, websocket_local, SesionVencida, ReceptorLogin, comprimir, gcode_de_archivo, id_peticion,
                         pedir, puerto_libre)
 
 CR_API = "https://api.crealitycloud.com"
@@ -272,12 +273,28 @@ class CrealityCloud:
         return self._rpc(impresora["tb_id"], {"gcodeCmd": texto})
 
     def luz(self, impresora, prendida):
-        """Interruptor de luz de la nube; la Hi no lo soporta ("not support the key") y su luz es el
-        output_pin LED de Klipper, así que en ese caso se manda por G-code."""
-        respuesta = self._rpc(impresora["tb_id"], {"lightSw": 1 if prendida else 0})
-        if isinstance(respuesta, dict) and respuesta.get("code") not in (None, 0, "0"):
-            respuesta = self.gcode(impresora, f"SET_PIN PIN=LED VALUE={1 if prendida else 0}")
-        return respuesta
+        """Luz principal. La nube de la Hi la rechaza ("not support the key"), pero el websocket local
+        de la impresora (puerto 9999) acepta la misma clave lightSw; ahí se manda y se confirma."""
+        valor = 1 if prendida else 0
+        respuesta = self._rpc(impresora["tb_id"], {"lightSw": valor})
+        if not (isinstance(respuesta, dict) and respuesta.get("code") not in (None, 0, "0")):
+            return respuesta
+        ip = str(impresora.get("ip_local") or "")
+        if not ip:
+            raise NubeError("La nube no maneja la luz y no se conoce la IP local de la impresora.")
+        leidos = websocket_local(ip, 9999, [{"method": "set", "params": {"lightSw": valor}},
+                                            {"method": "get", "params": {"reqPrinterPara": 1}}])
+        ultimo = None                     # la impresora informa primero el valor viejo y después el nuevo
+        for texto in leidos:
+            try:
+                datos = json.loads(texto)
+            except ValueError:
+                continue
+            if isinstance(datos, dict) and "lightSw" in datos:
+                ultimo = datos["lightSw"]
+        if ultimo is not None and int(ultimo) != valor:
+            return {"code": -1, "msg": f"la impresora quedó con lightSw={ultimo}"}
+        return {"code": 0, "msg": "local" if ultimo is not None else "local, sin confirmar"}
 
     def pausar(self, impresora):
         return self._rpc(impresora["tb_id"], {"pause": 1})

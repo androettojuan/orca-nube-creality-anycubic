@@ -72,7 +72,8 @@ temperaturas.
 | Estado, temperaturas y CFS como AMS | ✅ | ⚠️ sin probar | ⚠️ sin probar |
 | Editar bandejas del CFS | ✅ | ⚠️ sin probar | ❌ |
 | Ejes, inicio y temperaturas | ✅ | ⚠️ sin probar | ❌ |
-| Luz | ✅ (G-code `SET_PIN PIN=LED`) | ⚠️ sin probar | ❌ |
+| Luz | ✅ (por la red de tu casa, ver abajo) | ⚠️ sin probar | ❌ |
+| Velocidad (durante la impresión) | ✅ comando probado | ⚠️ sin probar | ❌ |
 | Ventilador | ⚠️ implementado, sin probar | ⚠️ | ❌ |
 | Cámara | ✅ (WebRTC) | ⚠️ MJPEG sin probar | ❌ |
 | Imprimir por la nube con CFS | ✅ | ⚠️ sin probar | ⚠️ sin probar |
@@ -131,6 +132,9 @@ Bambu (`push_status`, respuestas a comandos, AMS…).
   pausa; imprimiendo si la máquina no está libre o si el avance se está actualizando).
 - La cama se informa como `bedTemp`, no `bedTemp0`, y no hay temperatura objetivo ni total
   de capas.
+- La nube rechaza la luz (`lightSw`: «not support the key»). El websocket local de la impresora
+  (puerto 9999) sí la acepta, así que la luz se maneja por la red de tu casa: la PC y la impresora
+  tienen que estar en la misma red. El pin `LED` de Klipper es la luz del logo, no la principal.
 - Lo que sube el plugin queda sin procesar en la nube (Creality Print analiza el archivo en
   la PC); la impresora igual lo imprime desde el enlace de descarga.
 

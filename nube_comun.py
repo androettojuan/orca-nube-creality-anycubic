@@ -190,3 +190,71 @@ def puerto_libre(preferido):
 
 def ahora_ms():
     return int(time.time() * 1000)
+
+
+def websocket_local(host, puerto, mensajes, segundos=2.0):
+    """Cliente websocket mínimo (sin librerías): conecta a ws://host:puerto/, manda cada mensaje (dict o
+    texto) y devuelve los textos que lleguen durante 'segundos'. Para el websocket local de Creality (9999)."""
+    import base64
+    import os
+    import struct
+    try:
+        s = socket.create_connection((host, puerto), 5)
+    except PermissionError:
+        raise
+    except OSError as exc:
+        raise NubeError(f"No se pudo conectar con la impresora en {host}:{puerto}: {exc}") from exc
+    try:
+        clave = base64.b64encode(os.urandom(16)).decode()
+        s.sendall((f"GET / HTTP/1.1\r\nHost: {host}:{puerto}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                   f"Sec-WebSocket-Key: {clave}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+        buf = b""
+        while b"\r\n\r\n" not in buf:
+            parte = s.recv(4096)
+            if not parte:
+                raise NubeError("La impresora cerró la conexión local.")
+            buf += parte
+        if b" 101 " not in buf.split(b"\r\n", 1)[0]:
+            raise NubeError("La impresora no aceptó el websocket local.")
+        buf = buf.split(b"\r\n\r\n", 1)[1]
+        for mensaje in mensajes:
+            datos = (mensaje if isinstance(mensaje, str) else json.dumps(mensaje)).encode("utf-8")
+            mascara = os.urandom(4)
+            largo = len(datos)
+            cabecera = bytes([0x81]) + (bytes([0x80 | largo]) if largo < 126 else bytes([0xFE]) + struct.pack(">H", largo))
+            s.sendall(cabecera + mascara + bytes(b ^ mascara[i % 4] for i, b in enumerate(datos)))
+        recibidos = []
+        limite = time.time() + segundos
+        while True:
+            restante = limite - time.time()
+            if restante <= 0:
+                break
+            s.settimeout(restante)
+            try:
+                while len(buf) < 2:
+                    parte = s.recv(65536)
+                    if not parte:
+                        return recibidos
+                    buf += parte
+                largo, inicio = buf[1] & 127, 2
+                if largo == 126:
+                    while len(buf) < 4:
+                        buf += s.recv(65536)
+                    largo, inicio = struct.unpack(">H", buf[2:4])[0], 4
+                elif largo == 127:
+                    while len(buf) < 10:
+                        buf += s.recv(65536)
+                    largo, inicio = struct.unpack(">Q", buf[2:10])[0], 10
+                while len(buf) < inicio + largo:
+                    parte = s.recv(65536)
+                    if not parte:
+                        return recibidos
+                    buf += parte
+                if buf[0] & 15 == 1:
+                    recibidos.append(buf[inicio:inicio + largo].decode("utf-8", "replace"))
+                buf = buf[inicio + largo:]
+            except socket.timeout:
+                break
+        return recibidos
+    finally:
+        s.close()

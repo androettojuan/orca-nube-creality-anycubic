@@ -21,7 +21,7 @@ from nube_creality import CrealityCloud
 from nube_anycubic import AnycubicCloud
 from nube_camara import PuenteCamara, ips_locales, preparar_aiortc
 
-VERSION = "0.4.12"
+VERSION = "0.4.13"
 
 # Códigos de bambu_networking.hpp / IPrinterAgent.hpp (Orca no los exporta a Python).
 OK, ERR_INVALIDO, ERR_CONEXION, ERR_ENVIO, ERR_CANCELADO = 0, -1, -2, -4, -18
@@ -250,6 +250,7 @@ class AgenteNube(pa.PrinterAgentBase):
         self._forzar_lectura = set()    # dev_id que acaban de recibir un comando: releer el estado ya
         # La nube de Creality no informa la temperatura objetivo: se recuerda la última que se pidió desde Orca.
         self._objetivos = {}            # dev_id -> {"boquilla": °C, "cama": °C}
+        self._velocidades = {}          # dev_id -> nivel 1..4 pedido desde Orca
         self._luces = {}                # dev_id -> "on"/"off" pedido desde Orca (la nube no lo informa)
         self._ultimo_estado = {}        # dev_id -> último gcode_state (para olvidar objetivos al empezar/terminar)
         # La Hi no informa el total de capas: se toma del G-code que se le mandó desde Orca.
@@ -447,6 +448,8 @@ class AgenteNube(pa.PrinterAgentBase):
             "layer_num": e.get("capa", 0), "total_layer_num": e.get("capas", 0),
             "cali_version": 0,   # con versión, Orca no exige el valor K al editar una bandeja
         }
+        nivel = self._velocidades.get(dev_id, 2) if estado in ("RUNNING", "PAUSE") else 2
+        impreso["spd_lvl"], impreso["spd_mag"] = nivel, VELOCIDADES[str(nivel)]
         if dev_id in self._luces:
             impreso["lights_report"] = [{"node": n, "mode": self._luces[dev_id]} for n in ("chamber_light", "chamber_light2")]
         if e.get("bandejas"):
@@ -493,6 +496,8 @@ class AgenteNube(pa.PrinterAgentBase):
             texto = gcode_para_klipper(orden.get("param", ""))
         elif comando == "print_speed":
             texto = f"M220 S{VELOCIDADES.get(str(orden.get('param')), 100)}"
+            if str(orden.get("param")) in VELOCIDADES:
+                self._velocidades[dev_id] = int(orden.get("param"))
         elif comando in ("back_to_center", "home"):
             texto = "G28"
         sistema = mensaje.get("system") or {}
@@ -563,7 +568,8 @@ class AgenteNube(pa.PrinterAgentBase):
         exito = True
         nube = self._nube()
         try:
-            respuesta = nube.luz(self._impresora(dev_id, nube), prendida)
+            impresora = self._impresora(dev_id, nube)
+            respuesta = reintentar_permiso(lambda: nube.luz(impresora, prendida))
             registrar(f"[{self.NOMBRE}] luz {'on' if prendida else 'off'} -> {respuesta}")
             if self._rechazado(respuesta):
                 exito = False

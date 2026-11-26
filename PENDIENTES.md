@@ -91,3 +91,7 @@
 ## 0.4.12
 - Tras cancelar, el panel quedaba en RUNNING 96 %: la regla de "avance fresco" usaba cualquier clave de menos de 180 s. Ahora solo cuenta `printLeftTime` de menos de 60 s y mayor que 0, y fuera de RUNNING/PAUSE se mandan progreso, capa y archivo vacíos.
 - Luz de la Hi por G-code (ver arriba).
+
+## 0.4.13
+- La luz de 0.4.12 (`SET_PIN PIN=LED`) prendía la luz del **logo**, no la principal. La principal es `lightSw`, que la nube rechaza pero el websocket local `ws://IP:9999` acepta (`{"method":"set","params":{"lightSw":1}}`; con `reqPrinterPara` informa el valor viejo y después el nuevo). Cliente websocket mínimo en `nube_comun.websocket_local`.
+- Velocidad: Orca no manda `print_speed` si no imprime. `M220` por gcodeCmd probado (speed_factor 0.5 → 1.0). Se informa `spd_lvl`/`spd_mag` con el nivel pedido.
