@@ -1,0 +1,16 @@
+{
+ "00.00.00.00": {
+  "display_name": "Anycubic Kobra 3",
+  "printer_type": "Anycubic Kobra 3",
+  "print": {
+   "nozzle_temp_range": [
+    0,
+    300
+   ],
+   "bed_temp_range": [
+    0,
+    110
+   ]
+  }
+ }
+}

@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.claude/
+registro.txt
+sesiones.bin
+plugin_data/
