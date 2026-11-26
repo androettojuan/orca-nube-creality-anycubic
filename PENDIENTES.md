@@ -54,7 +54,7 @@
    - En `send_message_to_printer`:
      - `print.command == "gcode_line"`: mandar `param` como `{"gcodeCmd": ...}` (puede tener varias líneas: probar) y responder `{"print":{"command":"gcode_line","sequence_id":..,"param":..,"result":"success"}}`.
      - `set_bed_temp` → `M140 S{temp}`; `set_nozzle_temp` → `M104 S{target_temp}`; `home` / `back_to_center` → `G28`.
-     - Luz: `{"system":{"command":"ledctrl","led_mode":"on|off"}}` → RPC `{"lightSw": 1|0}` (sin probar).
+     - Luz: `{"system":{"command":"ledctrl","led_mode":"on|off"}}` → RPC `{"lightSw": 1|0}`; la Hi responde "not support the key", así que se manda `SET_PIN PIN=LED VALUE=1|0` por gcodeCmd (probado 0.4.12). El estado se recuerda y va en lights_report.
      - Ventilador: llega como `M106 P? S?` en `gcode_line` (verificar qué manda Orca).
      - Después de cada comando, forzar relectura del estado (`ultima_lectura = 0`).
    - En `nube_creality.py`: agregar `gcode(impresora, texto)` y `luz(impresora, prendida)` usando `_rpc`.
@@ -87,3 +87,7 @@
   - `armar.py` arma `dist/`.
   - `prueba_sin_orca.py` prueba con un `orca` falso.
   - Para probar la cámara fuera de Orca: Python de Orca con `sys.path` al dir de paquetes y `os.add_dll_directory(_python3dll)`.
+
+## 0.4.12
+- Tras cancelar, el panel quedaba en RUNNING 96 %: la regla de "avance fresco" usaba cualquier clave de menos de 180 s. Ahora solo cuenta `printLeftTime` de menos de 60 s y mayor que 0, y fuera de RUNNING/PAUSE se mandan progreso, capa y archivo vacíos.
+- Luz de la Hi por G-code (ver arriba).

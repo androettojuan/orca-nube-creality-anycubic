@@ -72,7 +72,8 @@ temperaturas.
 | Estado, temperaturas y CFS como AMS | ✅ | ⚠️ sin probar | ⚠️ sin probar |
 | Editar bandejas del CFS | ✅ | ⚠️ sin probar | ❌ |
 | Ejes, inicio y temperaturas | ✅ | ⚠️ sin probar | ❌ |
-| Luz y ventilador | ⚠️ implementado, sin probar | ⚠️ | ❌ |
+| Luz | ✅ (G-code `SET_PIN PIN=LED`) | ⚠️ sin probar | ❌ |
+| Ventilador | ⚠️ implementado, sin probar | ⚠️ | ❌ |
 | Cámara | ✅ (WebRTC) | ⚠️ MJPEG sin probar | ❌ |
 | Imprimir por la nube con CFS | ✅ | ⚠️ sin probar | ⚠️ sin probar |
 | Progreso, pausa y reanudar | ✅ | ⚠️ sin probar | ❌ |

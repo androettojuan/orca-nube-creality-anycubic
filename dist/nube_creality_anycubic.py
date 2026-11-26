@@ -6,7 +6,7 @@
 # name = "Nube Creality y Anycubic"
 # description = "Impresoras de Creality Cloud y Anycubic Cloud en la pestaña Dispositivo: estado e impresión remota."
 # author = "Juan + Claude"
-# version = "0.4.11"
+# version = "0.4.12"
 # ///
 # Archivo generado por armar.py a partir de los módulos de orca-plugin-nube. No editar a mano.
 
@@ -404,8 +404,10 @@ class CrealityCloud:
                 estado_equipo = int(ficha.get("deviceState", 0))
             except (TypeError, ValueError):
                 estado_equipo = 0
+            # El tiempo restante se actualiza cada pocos segundos mientras imprime; el porcentaje solo al
+            # cambiar de número, así que no sirve para saber si sigue (al cancelar quedaba "imprimiendo").
             edad = t.get("_edad") or {}
-            avanzando = any(edad.get(c, 1e9) < 180 for c in ("printProgress", "printLeftTime", "layer")) \
+            avanzando = edad.get("printLeftTime", 1e9) < 60 and numero("printLeftTime") > 0 \
                 and numero("printProgress") < 100
             if info.get("printId") and estado_equipo == 5:
                 estado = "PAUSE"
@@ -420,6 +422,10 @@ class CrealityCloud:
             except (KeyError, TypeError, ValueError):
                 return numero(respaldo)
 
+        if estado not in ("RUNNING", "PAUSE"):
+            info = {}            # sin impresión en curso no se muestran el porcentaje ni el archivo viejos
+            t = {k: v for k, v in t.items() if k not in ("printProgress", "printLeftTime", "layer", "TotalLayer",
+                                                         "printFileName")}
         return {
             "estado": estado if en_linea else "OFFLINE",
             "boquilla": numero("nozzleTemp"), "boquilla_obj": numero("targetNozzleTemp"),
@@ -471,7 +477,12 @@ class CrealityCloud:
         return self._rpc(impresora["tb_id"], {"gcodeCmd": texto})
 
     def luz(self, impresora, prendida):
-        return self._rpc(impresora["tb_id"], {"lightSw": 1 if prendida else 0})
+        """Interruptor de luz de la nube; la Hi no lo soporta ("not support the key") y su luz es el
+        output_pin LED de Klipper, así que en ese caso se manda por G-code."""
+        respuesta = self._rpc(impresora["tb_id"], {"lightSw": 1 if prendida else 0})
+        if isinstance(respuesta, dict) and respuesta.get("code") not in (None, 0, "0"):
+            respuesta = self.gcode(impresora, f"SET_PIN PIN=LED VALUE={1 if prendida else 0}")
+        return respuesta
 
     def pausar(self, impresora):
         return self._rpc(impresora["tb_id"], {"pause": 1})
@@ -1170,7 +1181,7 @@ import orca
 from orca import printer_agent as pa
 
 
-VERSION = "0.4.11"
+VERSION = "0.4.12"
 
 # Códigos de bambu_networking.hpp / IPrinterAgent.hpp (Orca no los exporta a Python).
 OK, ERR_INVALIDO, ERR_CONEXION, ERR_ENVIO, ERR_CANCELADO = 0, -1, -2, -4, -18
@@ -1399,6 +1410,7 @@ class AgenteNube(pa.PrinterAgentBase):
         self._forzar_lectura = set()    # dev_id que acaban de recibir un comando: releer el estado ya
         # La nube de Creality no informa la temperatura objetivo: se recuerda la última que se pidió desde Orca.
         self._objetivos = {}            # dev_id -> {"boquilla": °C, "cama": °C}
+        self._luces = {}                # dev_id -> "on"/"off" pedido desde Orca (la nube no lo informa)
         self._ultimo_estado = {}        # dev_id -> último gcode_state (para olvidar objetivos al empezar/terminar)
         # La Hi no informa el total de capas: se toma del G-code que se le mandó desde Orca.
         self._capas_total = {}          # dev_id -> total de capas del último envío
@@ -1595,6 +1607,8 @@ class AgenteNube(pa.PrinterAgentBase):
             "layer_num": e.get("capa", 0), "total_layer_num": e.get("capas", 0),
             "cali_version": 0,   # con versión, Orca no exige el valor K al editar una bandeja
         }
+        if dev_id in self._luces:
+            impreso["lights_report"] = [{"node": n, "mode": self._luces[dev_id]} for n in ("chamber_light", "chamber_light2")]
         if e.get("bandejas"):
             impreso["ams"] = bandejas_ams(e["bandejas"])
         self._llamar("msg_local", dev_id, json.dumps({"print": impreso, "t_utc": int(time.time() * 1000)}))
@@ -1709,7 +1723,12 @@ class AgenteNube(pa.PrinterAgentBase):
         exito = True
         nube = self._nube()
         try:
-            nube.luz(self._impresora(dev_id, nube), prendida)
+            respuesta = nube.luz(self._impresora(dev_id, nube), prendida)
+            registrar(f"[{self.NOMBRE}] luz {'on' if prendida else 'off'} -> {respuesta}")
+            if self._rechazado(respuesta):
+                exito = False
+            else:
+                self._luces[dev_id] = "on" if prendida else "off"
         except (NubeError, NotImplementedError, AttributeError) as exc:
             exito = False
             registrar(f"[{self.NOMBRE}] luz: {exc}")

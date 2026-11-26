@@ -21,7 +21,7 @@ from nube_creality import CrealityCloud
 from nube_anycubic import AnycubicCloud
 from nube_camara import PuenteCamara, ips_locales, preparar_aiortc
 
-VERSION = "0.4.11"
+VERSION = "0.4.12"
 
 # Códigos de bambu_networking.hpp / IPrinterAgent.hpp (Orca no los exporta a Python).
 OK, ERR_INVALIDO, ERR_CONEXION, ERR_ENVIO, ERR_CANCELADO = 0, -1, -2, -4, -18
@@ -250,6 +250,7 @@ class AgenteNube(pa.PrinterAgentBase):
         self._forzar_lectura = set()    # dev_id que acaban de recibir un comando: releer el estado ya
         # La nube de Creality no informa la temperatura objetivo: se recuerda la última que se pidió desde Orca.
         self._objetivos = {}            # dev_id -> {"boquilla": °C, "cama": °C}
+        self._luces = {}                # dev_id -> "on"/"off" pedido desde Orca (la nube no lo informa)
         self._ultimo_estado = {}        # dev_id -> último gcode_state (para olvidar objetivos al empezar/terminar)
         # La Hi no informa el total de capas: se toma del G-code que se le mandó desde Orca.
         self._capas_total = {}          # dev_id -> total de capas del último envío
@@ -446,6 +447,8 @@ class AgenteNube(pa.PrinterAgentBase):
             "layer_num": e.get("capa", 0), "total_layer_num": e.get("capas", 0),
             "cali_version": 0,   # con versión, Orca no exige el valor K al editar una bandeja
         }
+        if dev_id in self._luces:
+            impreso["lights_report"] = [{"node": n, "mode": self._luces[dev_id]} for n in ("chamber_light", "chamber_light2")]
         if e.get("bandejas"):
             impreso["ams"] = bandejas_ams(e["bandejas"])
         self._llamar("msg_local", dev_id, json.dumps({"print": impreso, "t_utc": int(time.time() * 1000)}))
@@ -560,7 +563,12 @@ class AgenteNube(pa.PrinterAgentBase):
         exito = True
         nube = self._nube()
         try:
-            nube.luz(self._impresora(dev_id, nube), prendida)
+            respuesta = nube.luz(self._impresora(dev_id, nube), prendida)
+            registrar(f"[{self.NOMBRE}] luz {'on' if prendida else 'off'} -> {respuesta}")
+            if self._rechazado(respuesta):
+                exito = False
+            else:
+                self._luces[dev_id] = "on" if prendida else "off"
         except (NubeError, NotImplementedError, AttributeError) as exc:
             exito = False
             registrar(f"[{self.NOMBRE}] luz: {exc}")

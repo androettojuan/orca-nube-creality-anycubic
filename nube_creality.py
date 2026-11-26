@@ -199,8 +199,10 @@ class CrealityCloud:
                 estado_equipo = int(ficha.get("deviceState", 0))
             except (TypeError, ValueError):
                 estado_equipo = 0
+            # El tiempo restante se actualiza cada pocos segundos mientras imprime; el porcentaje solo al
+            # cambiar de número, así que no sirve para saber si sigue (al cancelar quedaba "imprimiendo").
             edad = t.get("_edad") or {}
-            avanzando = any(edad.get(c, 1e9) < 180 for c in ("printProgress", "printLeftTime", "layer")) \
+            avanzando = edad.get("printLeftTime", 1e9) < 60 and numero("printLeftTime") > 0 \
                 and numero("printProgress") < 100
             if info.get("printId") and estado_equipo == 5:
                 estado = "PAUSE"
@@ -215,6 +217,10 @@ class CrealityCloud:
             except (KeyError, TypeError, ValueError):
                 return numero(respaldo)
 
+        if estado not in ("RUNNING", "PAUSE"):
+            info = {}            # sin impresión en curso no se muestran el porcentaje ni el archivo viejos
+            t = {k: v for k, v in t.items() if k not in ("printProgress", "printLeftTime", "layer", "TotalLayer",
+                                                         "printFileName")}
         return {
             "estado": estado if en_linea else "OFFLINE",
             "boquilla": numero("nozzleTemp"), "boquilla_obj": numero("targetNozzleTemp"),
@@ -266,7 +272,12 @@ class CrealityCloud:
         return self._rpc(impresora["tb_id"], {"gcodeCmd": texto})
 
     def luz(self, impresora, prendida):
-        return self._rpc(impresora["tb_id"], {"lightSw": 1 if prendida else 0})
+        """Interruptor de luz de la nube; la Hi no lo soporta ("not support the key") y su luz es el
+        output_pin LED de Klipper, así que en ese caso se manda por G-code."""
+        respuesta = self._rpc(impresora["tb_id"], {"lightSw": 1 if prendida else 0})
+        if isinstance(respuesta, dict) and respuesta.get("code") not in (None, 0, "0"):
+            respuesta = self.gcode(impresora, f"SET_PIN PIN=LED VALUE={1 if prendida else 0}")
+        return respuesta
 
     def pausar(self, impresora):
         return self._rpc(impresora["tb_id"], {"pause": 1})
